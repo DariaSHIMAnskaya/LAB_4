@@ -25,10 +25,11 @@
 #include <algorithm>
 #include <vector>
 
-// ============================================================
+
+// Узел односвязного списка
 struct Node {
-    int   value;
-    Node* next;
+    int   value;// Само число, которое хранится в элементе (высота столбика)
+    Node* next;// Указатель на следующий узел в цепочке (если nullptr — это конец списка)
 };
 
 // Фазы визуализации одного шага
@@ -43,22 +44,23 @@ enum VisPhase {
 //Структура которя описывает текущее состояние шага. Посмотрите на параметры. Можно модифицировать
 struct State {
 
-    Node* head; // индекс первого элемента списка
-    int   size; // Размер списка ( у нас фиксированный)
-    int   maxValue; // Максимальное значение ????????
+    Node* head; // Указатель на первый элемент (голову) списка
+    int   size; // Размер списка ( у нас фиксированный 16)
+    int   maxValue; // Максимальное значение (нужно для масштабирования графики! Чтобы самый большой столбик
+    // занял ровно 100% доступной высоты окна, а остальные пропорционально от него.)
 
-    int   algo;                 // 0 Bubble, 1 Your Method
+    int   algo; // 0 Bubble, 1 Selection
 
-    int   genMin; // Диапозон минимум  min < max
-    int   genMax; // Диапозон максимум min < max
-    int   arrayType;
+    int   genMin; // Нижняя граница случайных чисел
+    int   genMax; // Верхняя граница случайных чисел
+    int   arrayType; // Тип генерации: 0-случайный, 1-обратный, 2-почти отсорт., 3-мало уникальных
 
     // Индексы алгоритма
     int   pass; // проход
-    Node* iNode;                // внешний индекс  → ЗЕЛЁНЫЙ
-    Node* jNode;                // внутренний индекс → ЖЁЛТЫЙ
-    Node* minNode;              // для Selection
-    int   key;
+    Node* iNode; // внешний индекс  → ЗЕЛЁНЫЙ
+    Node* jNode; // внутренний индекс → ЖЁЛТЫЙ
+    Node* maxNode; // текущ макс для сорт выбором
+    //int   key; - для сорт вставками
     bool  innerStarted;
 
     // Подсветка сравнения
@@ -66,14 +68,14 @@ struct State {
     Node* comparing2;
 
     // Управление фазами
-    VisPhase phase;             // текущая фаза
-    int      blinkLeft;         // сколько тиков мигания осталось
+    VisPhase phase; // текущая фаза
+    int   blinkLeft; // сколько тиков мигания осталось
 
-    int   comparisons;
-    int   swaps;
+    int   comparisons; // количество сравнений
+    int   swaps; // количество обменов
 
-    bool  running; // запущен
-    bool  finished; // наверное статус остановлен
+    bool  running; // запущена ли сорт
+    bool  finished; // завершена ли сорт
     int   speedMs; //скорость
 };
 
@@ -85,8 +87,7 @@ State g;
 //                     Для списка
 // ============================================================
 
-//функция создания элемента массива
-
+// новый узел
 Node* createNode(int value)
 {
     Node* n = new Node;
@@ -95,28 +96,23 @@ Node* createNode(int value)
     return n;
 }
 
-
-
-
-// Подумайте, почему тут двойной указатель. Напришите ответ в комментариях кода
-// Потому что мы берем именно адрес указателя для работы с ним
+// Почему тут двойной указатель?
+// Чтобы изменить сам оригинал указателя g.hea d (обнулить его),
+// а не его локальную копию внутри функции
 void clearList(Node** head)
 {
     // Проверяем, существует ли список
     if (head == nullptr) return;
 
-    // Удаляем все элементы списка
+    // пока список не опустел
     while (*head != nullptr)
     {
-        struct Node* temp = *head;
-        *head = (*head)->next;
-        delete temp;
+        struct Node* temp = *head; // Запоминаем адрес текущ первого узла
+        *head = (*head)->next; // Сдвигаем голову списка на второй узел
+        delete temp; // Освобождаем память бывшего первого узла
     }
-
     // Теперь список пуст
     *head = nullptr;
-
-
 }
 
 //Создание списка из массива
@@ -125,20 +121,19 @@ void buildListFromArray(Node** head, int *mas, int size)
     //для начала нужно очистить старый если он был
     clearList(head);
 
-    //Перед тем как переводить нужно проверить  mas и size
+    //Если массива нет или элементов меньше 2 — выходим
     if (!mas || size <2) return;
-    // После того как проверили, можем теперь переводить массив в лист
+    // После того как проверили, можем теперь переводить массив в список
     for (int i = 0; i < size; ++i) {
-        struct Node *newNode = createNode(mas[i]);
-        //  Если нет начала делаем его
+        struct Node *newNode = createNode(mas[i]); //создаём узел под число
+        //Если это самый первый элемент — он становится головой списка
         if(*head == nullptr)
         {
             *head = newNode;
         }
-        // Иначе двигаемся по списку и создаем связанный список
+        // Иначе двигаемся по списку до конца
         else
         {
-
             struct Node *p = *head;
             while (p->next != nullptr)
             {
@@ -146,17 +141,11 @@ void buildListFromArray(Node** head, int *mas, int size)
 
             }
             p->next = newNode;
-
         }
-
     }
-
-
-
-
 }
-
-
+// Ищет максимальное число в списке
+//(нужно для расчёта высоты столбиков при рисовании)
 int findMax(Node* head)
 {
     if (!head) return 1;
@@ -177,7 +166,7 @@ int * crateArray(int size, int minVal, int maxVal, int type)
     // проверяем выделилась ли память
     if (arr == NULL)
         return NULL;
-    // создаем массив из уникальных элементов
+    // заполняем случайными числами
     for (int i = 0; i < size; i++)
     {
         arr[i] = minVal + rand() % (maxVal - minVal + 1);
@@ -222,7 +211,7 @@ int * crateArray(int size, int minVal, int maxVal, int type)
             }
         }
 
-        // Затем немного перемешиваем
+        // добавляем пару случ обменов
         for (int i = 0; i < size / 4; i++)
         {
             int a = rand() % size;
@@ -251,11 +240,6 @@ int * crateArray(int size, int minVal, int maxVal, int type)
     return arr;
 }
 
-
-
-
-
-
 //!!!!Нужно сгенерировать данные , что бы увидеть результат!!!
 void generateNewData()
 {
@@ -270,13 +254,20 @@ void generateNewData()
 }
 
 // ============================================================
+// Сбрасывает все счётчики, цвета и указатели перед началом новой сортировки
 void resetAlgorithmState()
 {
     g.pass         = 0;
     g.iNode        = g.head;
+    if (g.algo == 1 && g.head) {
+        // Для сорт выбором ставим зелёный iNode в самый конец списка
+        while (g.iNode->next != nullptr) {
+            g.iNode = g.iNode->next;
+        }
+    }
     g.jNode        = nullptr;
-    g.minNode      = nullptr;
-    g.key          = 0;
+    g.maxNode      = nullptr;
+    //g.key          = 0;
     g.innerStarted = false;
 
     g.comparing1   = nullptr;
@@ -296,71 +287,68 @@ void resetAlgorithmState()
 //          ПОШАГОВЫЕ АЛГОРИТМЫ С ФАЗАМИ ВИЗУАЛИЗАЦИИ
 //
 //  Типичный цикл одного сравнения:
-//    PhaseMove  → показали, куда переехали индексы (зелёный/жёлтый)
-//    PhaseBlink → мигаем пару красным
-//    PhaseAction→ делаем сравнение/обмен и готовим следующий ход
+//  PhaseMove  → показали, куда переехали индексы (зелёный/жёлтый)
+//  PhaseBlink → мигаем пару красным
+//  PhaseAction→ делаем сравнение/обмен и готовим следующий ход
 // ============================================================
 
-void startBlink(Node* a, Node* b)
+void startBlink(Node* a, Node* b) // режим мигания
 {
     g.comparing1 = a;
     g.comparing2 = b;
-    g.blinkLeft  = 5;          // количество переключений
+    g.blinkLeft  = 5;          // 5 тиков таймера
     g.phase      = PhaseBlink;
 }
 
-// -------------------- Bubble --------------------
+// -------------------- Bubble Sort --------------------
 bool stepBubble()
 {
     if (!g.head || g.size < 2) return true;
 
-    // --- PhaseMove: двигаем j ---
-    // Если фаза движение
+    // PhaseMove: двигаем j
     if (g.phase == PhaseMove) {
         // Если движение не началось
         if (!g.innerStarted) {
-            g.jNode = g.head;
+            g.jNode = g.head; // жёлтый бигунок в начало
             g.innerStarted = true;
             // показали начальное положение j
             return false;
         }
         // Существует текущий и следующий элемент
         if (g.jNode && g.jNode->next) {
-            // Готовимся сравнивать текущую пару → запускаем мигание
+            // Готовимся сравнивать текущую пару → запускаем красное мигание
             startBlink(g.jNode, g.jNode->next);
             return false;
         }
 
-        // Конец прохода
+        // jNode дошёл до конца списка
         g.pass++;
         if (g.iNode && g.iNode->next)
-            g.iNode = g.iNode->next;
+            g.iNode = g.iNode->next;  //сдвигаем зелёный
         g.innerStarted = false;
         g.jNode = nullptr;
         g.comparing1 = g.comparing2 = nullptr;
 
-        if (g.pass >= g.size - 1)
+        if (g.pass >= g.size - 1) // Сделали N-1 проходов — список отсортирован
             return true;
 
         g.phase = PhaseMove;
         return false;
     }
+    //PhaseBlink обрабатывается в onTimer (просто мигаем)
 
-    // --- PhaseBlink обрабатывается в onTimer (просто мигаем) ---
-
-    // --- PhaseAction: реальное сравнение ---
-    // если фаза сравнения
+    // PhaseAction: реальное сравнение
     if (g.phase == PhaseAction) {
         g.comparing1 = g.jNode; // Выбираем два элемента которые сравниваем
         g.comparing2 = g.jNode->next;
-        g.comparisons++;
-        // Тут мы меняем именно значения в ячейках
+        g.comparisons++; //счётчик сравнений
+        // меняем местами значения в ячейках
         if (g.jNode->value > g.jNode->next->value) {
             std::swap(g.jNode->value, g.jNode->next->value);
-            g.swaps++;
+            g.swaps++; // счётчик обменов
         }
 
-        // Сдвигаем j дальше
+        // Сдвигаем жёлтый бигунок
         g.jNode = g.jNode->next;
         g.comparing1 = g.comparing2 = nullptr;
         g.phase = PhaseMove;       // следующий тик покажет новое положение j
@@ -370,140 +358,122 @@ bool stepBubble()
     return false;
 }
 
-// -------------------- Сортировка выбором -----------------
 // -------------------- Selection Sort --------------------
 
 bool SelectionSort()
 {
+    // Защита от пустого списка или списка из 1 элемента (аналог n < 2)
     if (!g.head || g.size < 2)
         return true;
 
-    // ===== PHASE MOVE =====
+    // PHASE MOVE
     if (g.phase == PhaseMove)
     {
         // Начинаем новый проход
         if (!g.innerStarted)
         {
-            // Если iNode отсутствует — сортировка закончена
-            if (!g.iNode)
+            // Если зелёный iNode дошёл до головы списка — всё отсортировано
+            if (!g.iNode || g.iNode == g.head)
                 return true;
 
-            // Если остался последний элемент
-            if (!g.iNode->next)
-                return true;
-
-            // Считаем текущий элемент минимальным
-            g.minNode = g.iNode;
-
-            // Внутренний индекс начинает движение
-            g.jNode = g.iNode->next;
-
+            g.maxNode = g.head; // первый элемент макс
+            g.jNode = g.head->next; // Внутh индекс начинает со второго элемента
             g.innerStarted = true;
 
             // Убираем красную подсветку
-            g.comparing1 = nullptr;
-            g.comparing2 = nullptr;
-
-            // Остаёмся в PhaseMove:
-            // сначала показываем жёлтый jNode
+            g.comparing1 = g.comparing2 = nullptr;
+            // Показываем начальные позиции указателей (зелёный maxNode и жёлтый jNode)
             return false;
         }
 
-        // Индексы уже стоят на нужных элементах.
-        // Теперь запускаем красное мигание.
-        if (g.jNode)
+        // Пока бегунок не дошёл до отсортированной границы
+        if (g.jNode && g.jNode != g.iNode->next)
         {
-            startBlink(g.jNode, g.minNode);
+            // Запускаем красное мигание сравнения
+            startBlink(g.jNode, g.maxNode);
             return false;
         }
     }
 
-    // ===== PHASE ACTION =====
+    // PHASE ACTION
     if (g.phase == PhaseAction)
     {
-        if (!g.jNode || !g.minNode)
+        if (!g.jNode || !g.maxNode)
             return false;
 
-        // Считаем сравнение
-        g.comparisons++;
+        g.comparisons++; // счётчик сравнений
 
-        // Проверяем, найден ли новый минимум
-        if (g.jNode->value < g.minNode->value)
+        // Проверяем, найден ли новый максимум
+        if (g.jNode->value > g.maxNode->value)
         {
-            g.minNode = g.jNode;
+            g.maxNode = g.jNode;
         }
 
         // Переходим к следующему элементу
         g.jNode = g.jNode->next;
-
-        // Если элементы для проверки ещё остались
-        if (g.jNode)
+        // Если мы ещё не дошли до границы отсортированной части
+        if (g.jNode && g.jNode != g.iNode->next)
         {
-            // Убираем красную подсветку.
-            // На следующем тике jNode будет жёлтым.
             g.comparing1 = nullptr;
             g.comparing2 = nullptr;
             g.phase = PhaseMove;
-
             return false;
         }
-
-        // ===== КОНЕЦ ПРОХОДА =====
-
-        // Меняем найденный минимум с текущей позицией
-        if (g.minNode != g.iNode)
+        // ===== КОНЕЦ ПРОХОДА: меняем максимум с зелёным iNode =====
+        if (g.maxNode != g.iNode)
         {
-            std::swap(g.iNode->value, g.minNode->value);
+            std::swap(g.maxNode->value, g.iNode->value);
             g.swaps++;
         }
 
-        // Переходим к следующей позиции
-        g.iNode = g.iNode->next;
-
+        // Сдвигаем зелёный iNode на один шаг ВЛЕВО (ищем узел перед текущим iNode)
+        Node* prevLast = g.head;
+        while (prevLast->next != g.iNode)
+        {
+            prevLast = prevLast->next;
+        }
+        g.iNode = prevLast;
         // Подготавливаем следующий проход
         g.pass++;
         g.innerStarted = false;
-
         g.jNode = nullptr;
-        g.minNode = nullptr;
-
+        g.maxNode = nullptr;
         g.comparing1 = nullptr;
         g.comparing2 = nullptr;
-
         g.phase = PhaseMove;
-
-        // Если остался только один элемент
-        if (!g.iNode || !g.iNode->next)
+        // Если граница достигла головы списка — сортировка завершена
+        if (g.iNode == g.head)
             return true;
-
         return false;
     }
-
     return false;
 }
 
-
+// ОТРИСОВКА
 void drawBars(QPainter &p, int w, int h)
 {
     p.fillRect(0, 0, w, h, QColor(24, 24, 30)); // Рисуем задний фон (темно серый)
     //Проверка то что есть ссылка на первый указатель и размер списка не равен 0
     if (!g.head || g.size == 0) return;
 
-    int gap = 3; // растояние между столбами
-    int barW = (w - 24) / g.size - gap;
+    int gap = 3; // растояние между столбами (3 px)
+    int barW = (w - 24) / g.size - gap; // ширина столбика
     if (barW < 6) barW = 6;
 
-    int maxH = h - 52; // отступ от верха делаем (высота столбцов)
-    int x = 12;
+    int maxH = h - 52; // макс высота столбиков (отступы сверху и снизу для текста)
+    int x = 12; // начальная коорд слева
 
+    //нечёт (5, 3, 1) — яркий красный, чётн (4, 2) — тёмно-красный
     bool blinkOn = (g.blinkLeft % 2 == 1); //
-    // Пока у node!= null мы идем по списку
+    // идем по списку
     for (Node* node = g.head; node; node = node->next) {
+        // Пропорционально вычисляем высоту столбика в пикселях
         int barH = (node->value * maxH) / g.maxValue;
         if (barH < 4) barH = 4;
-        int y = h - barH - 32;
+        int y = h - barH - 32; // Координата верхнего края столбика
 
-        QColor color(55, 140, 210);   // обычный
+        //цвет столбиков по приоритету
+        QColor color(55, 140, 210);   // обычный (синий)
 
         // Жёлтый — внутренний индекс j
         if (node == g.jNode)
@@ -516,11 +486,12 @@ void drawBars(QPainter &p, int w, int h)
         // Красный — сравнение / мигание (самый высокий приоритет)
         if (node == g.comparing1 || node == g.comparing2) {
             if (g.phase == PhaseBlink && g.blinkLeft > 0)
+                // мигание
                 color = blinkOn ? QColor(255, 65, 65) : QColor(90, 30, 30);
             else
                 color = QColor(230, 60, 60);
         }
-
+        // столбик
         p.setBrush(color);
         p.setPen(Qt::NoPen);
         p.drawRoundedRect(x, y, barW, barH, 4, 4);
@@ -532,7 +503,7 @@ void drawBars(QPainter &p, int w, int h)
                    Qt::AlignHCenter | Qt::AlignTop,
                    QString::number(node->value));
 
-        x += barW + gap;
+        x += barW + gap; // сдвиг коорд для след столбика
     }
 
     // Легенда
@@ -541,11 +512,11 @@ void drawBars(QPainter &p, int w, int h)
     p.drawText(12, 18, "Зелёный = i (внешний)    Жёлтый = j (внутренний)    Красный + мигание = сравнение");
 }
 
-// ============================================================
-//                    Здесь виджеты. Нужны нам для организации визуального интерфейса. Это Классы.
-// ============================================================
+// =============================================================================
+// Здесь виджеты. Нужны нам для организации визуального интерфейса. Это Классы.
+// =============================================================================
 
-class Canvas : public QWidget
+class Canvas : public QWidget // холст
 {
     Q_OBJECT
 public:
@@ -666,35 +637,38 @@ public:
     ~MainWindow() { clearList(&(g.head)); }
 
 private slots:
-    void onTimer()
+    void onTimer() // срабатывает каждые speedMs миллисекунд
     {
         if (!g.running || g.finished) return;
 
-        // ----- Фаза мигания -----
+        // Фаза мигания
         if (g.phase == PhaseBlink) {
             if (g.blinkLeft > 0) {
-                g.blinkLeft--;
-                canvas->update();
-                return;
+                g.blinkLeft--; // уменьшаем счётчик мигания
+                canvas->update(); // перерисовываем экран
+                return; // Выходим — пока не отмигаем 5 раз, дальше не идём
             }
             // Мигание закончилось → переходим к действию
             g.phase = PhaseAction;
             // сразу выполняем действие в этом же тике
         }
 
-        // ----- Движение индексов или действие -----
+        // Движение индексов или действие
         bool done = false;
 
         // Разберитесь, как работает оператор switch!!!!!!!
-
+        // switch проверяет значение переменной g.algo (индекс выбранного пункта
+        // в выпадающем списке comboAlgo). Если g.algo == 0, выполняется ветка case 0 (Пузырёк),
+        // если 1 — ветка case 1 (Выбор). Оператор break обязателен, чтобы выполнение
+        // не "провалилось" из одного case в другой.
         switch (g.algo) {
         case 0: done = stepBubble();     break;
         case 1: done = SelectionSort();  break;
         }
 
-        updateStats();
-        canvas->update();
-
+        updateStats(); // Обновляем цифры сравнений и обменов в тексте
+        canvas->update(); // Перерисовываем столбики
+        // проверка на завершение
         if (done) {
             g.finished = true;
             g.running  = false;
@@ -766,14 +740,16 @@ private:
     void updateStats()
     {
         // что здесь объявляем????
+        // локальный  массив строк (указателей на  символы const char*), который сопоставляет
+        // числовой индекс алгоритма g.algo (0 или 1) с его текстовым названием.
         const char* names[] = {"Bubble", "Selection"};
 
         statsLabel->setText(
             QString("[%1]   Сравнений: %2    Обменов: %3    Элементов: %4")
-                .arg(names[g.algo])
-                .arg(g.comparisons)
-                .arg(g.swaps)
-                .arg(g.size));
+                .arg(names[g.algo]) // Подставляем название алгоритма вместо %1
+                .arg(g.comparisons) // Вместо %2
+                .arg(g.swaps)       // Вместо %3
+                .arg(g.size));      // Вместо %4
     }
 
     //Объявляем указатели на виджеты
@@ -797,10 +773,10 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     app.setStyle("Fusion");
 
-    MainWindow w;
+    MainWindow w; // Создаём главное окно
     w.show();
 
-    return app.exec();
+    return app.exec(); // Запускаем бесконечный цикл обработки событий (кликов, таймера, перерисовки)
 }
 
 #include "main.moc"
